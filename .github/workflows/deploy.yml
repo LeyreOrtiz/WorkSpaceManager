@@ -1,0 +1,246 @@
+# Despliegue continuo al entorno «production» de la POC.
+#
+#   push a master ─► build (matriz: una imagen por componente ► GHCR)
+#                 └► deploy  (environment: production ► GitHub registra un Deployment)
+#                     └► verify (smoke test de todos los /health)
+#
+# «Producción» es un self-hosted runner en el portátil de la autora con Docker
+# (etiqueta wsm-prod): docker compose levanta infra/app/docker-compose.yml con
+# las imágenes de este commit. Para probar sin portátil, la variable de
+# repositorio DEPLOY_RUNS_ON='["ubuntu-latest"]' despliega en un runner
+# efímero de GitHub (el entorno desaparece al acabar el job).
+#
+# DORA (DevLake): cada job «deploy» con éxito es un despliegue a producción.
+# El job deploy termina en verde cuando el código ya está en producción; si
+# luego el smoke test falla, falla «verify» y el monitor abre el incidente.
+# Así el incidente queda asociado al despliegue que lo causó (CFR y MTTR).
+#
+# Rollback: Actions ► Deploy ► Run workflow con el SHA bueno anterior, o un
+# PR de revert. Con la variable AUTO_ROLLBACK=true se vuelve solo a la imagen
+# anterior cuando el smoke test falla.
+
+name: Deploy
+
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'WorkSpaceManager_FullStack/src/MobileApp/**'
+      - 'WorkSpaceManager_FullStack/tests/**'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Commit, rama o tag a desplegar (para un rollback, el SHA bueno anterior)'
+        required: false
+        default: ''
+
+# Un solo despliegue a la vez y sin cancelar el que está en curso
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+  SRC: WorkSpaceManager_FullStack/src
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Imágenes Docker versionadas en GHCR (una por componente)
+  # ---------------------------------------------------------------------------
+  build:
+    name: Imagen ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - service: booking
+            path: WorkSpaceManager_FullStack/src/Services/BookingService
+            dockerfile: Services/BookingService/Dockerfile
+          - service: space
+            path: WorkSpaceManager_FullStack/src/Services/SpaceManagementService
+            dockerfile: Services/SpaceManagementService/Dockerfile
+          - service: identity
+            path: WorkSpaceManager_FullStack/src/Services/Identity
+            dockerfile: Services/Identity/Dockerfile
+          - service: audit
+            path: WorkSpaceManager_FullStack/src/Services/Audit
+            dockerfile: Services/Audit/Dockerfile
+          - service: gateway
+            path: WorkSpaceManager_FullStack/src/Services/ApiGateway
+            dockerfile: Services/ApiGateway/Dockerfile
+          - service: webapp
+            path: WorkSpaceManager_FullStack/src/WebApp
+            dockerfile: WebApp/Dockerfile
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Calcular nombre, tag y versión
+        id: meta
+        env:
+          COMPONENT_PATH: ${{ matrix.path }}
+          SERVICE: ${{ matrix.service }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          sha=$(git rev-parse HEAD)
+          version=$(jq -r --arg p "$COMPONENT_PATH" '.[$p] // "0.0.0"' .release-please-manifest.json)
+          image="$REGISTRY/$owner/wsm-$SERVICE"
+          {
+            echo "image=$image"
+            echo "sha=$sha"
+            echo "version=$version"
+            echo "tags=$image:sha-$sha,$image:$version,$image:master"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build y push
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ env.SRC }}
+          file: ${{ env.SRC }}/${{ matrix.dockerfile }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ steps.meta.outputs.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,scope=${{ matrix.service }},mode=max
+
+      - name: Resumen
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          SHA: ${{ steps.meta.outputs.sha }}
+        run: echo "- \`$IMAGE:sha-$SHA\` (versión $VERSION)" >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # Despliegue: environment production => GitHub crea el Deployment
+  # ---------------------------------------------------------------------------
+  deploy:
+    name: Desplegar en producción
+    needs: build
+    runs-on: ${{ fromJSON(vars.DEPLOY_RUNS_ON || '["self-hosted","wsm-prod"]') }}
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL || 'http://localhost:5000/health' }}
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      smoke: ${{ steps.smoke.outcome }}
+      rolled_back: ${{ steps.rollback.outcome == 'success' }}
+    env:
+      COMPOSE_PROJECT_NAME: wsm-prod
+      COMPOSE_FILE: infra/app/docker-compose.yml
+      MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Preparar variables del despliegue
+        run: |
+          echo "IMAGE_PREFIX=$REGISTRY/${GITHUB_REPOSITORY_OWNER,,}/wsm" >> "$GITHUB_ENV"
+          echo "IMAGE_TAG=sha-$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          if [ -z "$MSSQL_SA_PASSWORD" ] || [ -z "$JWT_SECRET" ]; then
+            if [ "$RUNNER_ENVIRONMENT" = "github-hosted" ]; then
+              # Runner efímero: contraseñas de un solo uso
+              pw="Wsm-$(openssl rand -hex 12)-1!"; jwt=$(openssl rand -base64 48 | tr -d '\n')
+              echo "::add-mask::$pw"; echo "::add-mask::$jwt"
+              echo "MSSQL_SA_PASSWORD=$pw" >> "$GITHUB_ENV"; echo "JWT_SECRET=$jwt" >> "$GITHUB_ENV"
+            else
+              echo "::error::Faltan los secretos MSSQL_SA_PASSWORD y JWT_SECRET en el entorno production"
+              exit 1
+            fi
+          fi
+
+      - name: Login en GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$TOKEN" | docker login "$REGISTRY" -u "$ACTOR" --password-stdin
+
+      - name: Guardar la versión que está desplegada ahora
+        id: previous
+        run: |
+          prev=$(docker inspect --format '{{.Config.Image}}' "${COMPOSE_PROJECT_NAME}-gateway-1" 2>/dev/null | sed 's/.*://' || true)
+          echo "tag=${prev}" >> "$GITHUB_OUTPUT"
+          echo "Versión anterior: ${prev:-ninguna}"
+
+      - name: Descargar imágenes
+        run: docker compose pull --quiet
+
+      - name: docker compose up
+        run: docker compose up -d --no-build --remove-orphans --wait --wait-timeout 300
+
+      - name: Smoke test
+        id: smoke
+        continue-on-error: true
+        run: infra/app/smoke-test.sh http://localhost:5000 http://localhost:3000
+
+      - name: Rollback automático
+        id: rollback
+        if: steps.smoke.outcome == 'failure' && vars.AUTO_ROLLBACK == 'true' && steps.previous.outputs.tag != ''
+        env:
+          PREVIOUS: ${{ steps.previous.outputs.tag }}
+        run: |
+          echo "::warning::Smoke test fallido: vuelvo a $PREVIOUS"
+          IMAGE_TAG="$PREVIOUS" docker compose up -d --no-build --remove-orphans --wait --wait-timeout 300
+
+      - name: Resumen
+        if: always()
+        env:
+          SMOKE: ${{ steps.smoke.outcome }}
+          PREVIOUS: ${{ steps.previous.outputs.tag }}
+        run: |
+          {
+            echo "### Despliegue en production"
+            echo "- Commit: \`$(git rev-parse --short HEAD)\` · imágenes \`$IMAGE_PREFIX-*:$IMAGE_TAG\`"
+            echo "- Versión anterior: \`${PREVIOUS:-ninguna}\`"
+            echo "- Smoke test: **$SMOKE**"
+            echo
+            echo '```'
+            docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Logout de GHCR
+        if: always()
+        run: docker logout "$REGISTRY"
+
+  # ---------------------------------------------------------------------------
+  # Verificación post-despliegue (no forma parte del Deployment)
+  # ---------------------------------------------------------------------------
+  verify:
+    name: Verificación post-despliegue
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resultado del smoke test
+        env:
+          SMOKE: ${{ needs.deploy.outputs.smoke }}
+          ROLLED_BACK: ${{ needs.deploy.outputs.rolled_back }}
+        run: |
+          if [ "$SMOKE" != "success" ]; then
+            echo "::error::El smoke test ha fallado tras desplegar (rollback automático: $ROLLED_BACK)"
+            exit 1
+          fi
+          echo "Smoke test correcto"
