@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Hook local (sin dependencias): valida el mensaje antes de crear el commit.
+# Activar una vez por clon:  git config core.hooksPath .githooks
+msg_file="$1"
+header=$(head -n1 "$msg_file")
+
+# Merges, reverts automáticos y fixup/squash no se validan
+if [[ "$header" =~ ^(Merge|Revert\ \"|fixup!|squash!) ]]; then exit 0; fi
+
+types='feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert'
+scopes='booking|space|identity|audit|gateway|shared|webapp|mobile|infra|docs|ci|repo|deps|release'
+regex="^(${types})(\((${scopes})\))?!?: .+ \[WSM-[0-9]+\]$"
+
+if [[ ! "$header" =~ $regex ]]; then
+  echo "✖ Mensaje de commit no válido:"
+  echo "    $header"
+  echo
+  echo "  Formato: <tipo>(<ámbito>): <descripción> [WSM-<n>]"
+  echo "  Ejemplo: feat(booking): añadir logging con Serilog [WSM-46]"
+  echo "  Tipos:   ${types//|/, }"
+  echo "  Ámbitos: ${scopes//|/, }"
+  exit 1
+fi
