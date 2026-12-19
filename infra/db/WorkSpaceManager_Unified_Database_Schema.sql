@@ -934,6 +934,15 @@ GO
 -- SECTION 10: INITIAL DATA SEEDING
 -- =============================================
 
+-- Tenant «sistema» (Id 0) al que apuntan las plantillas por defecto.
+-- Sin él, la FK de Notification_Templates hace fallar el script en una BD vacía.
+IF NOT EXISTS (SELECT * FROM Identity_Tenants WHERE Id = '00000000-0000-0000-0000-000000000000')
+BEGIN
+    INSERT INTO Identity_Tenants (Id, Name, Code, KeycloakRealmId, IsActive)
+    VALUES ('00000000-0000-0000-0000-000000000000', 'System', 'SYSTEM', 'system', 0);
+END
+GO
+
 -- Seed default notification templates (Greek)
 IF NOT EXISTS (SELECT * FROM Notification_Templates WHERE TemplateType = 'BookingConfirmation' AND Language = 'el' AND TenantId = '00000000-0000-0000-0000-000000000000')
 BEGIN

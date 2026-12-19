@@ -1,0 +1,34 @@
+# Monitor de disponibilidad de producción ► incidentes «Incident» en Jira Cloud.
+#
+#   cp infra/monitor/.env.example infra/monitor/.env     # y rellena Jira
+#   docker compose -f infra/monitor/docker-compose.yml --env-file infra/monitor/.env up -d --build
+#   docker compose -f infra/monitor/docker-compose.yml logs -f
+#
+# Va aparte de la aplicación a propósito: si un despliegue rompe la app,
+# el monitor sigue vivo para detectarlo.
+
+name: wsm-monitor
+
+services:
+  monitor:
+    build: .
+    image: wsm-monitor:local
+    restart: unless-stopped
+    environment:
+      TARGETS: ${TARGETS:-http://host.docker.internal:5000/health http://host.docker.internal:5000/health/booking http://host.docker.internal:5000/health/space http://host.docker.internal:5000/health/identity http://host.docker.internal:5000/health/audit http://host.docker.internal:3000/health}
+      INTERVAL: ${INTERVAL:-30}
+      FAIL_THRESHOLD: ${FAIL_THRESHOLD:-2}
+      RECOVER_THRESHOLD: ${RECOVER_THRESHOLD:-2}
+      JIRA_BASE_URL: ${JIRA_BASE_URL:-}
+      JIRA_EMAIL: ${JIRA_EMAIL:-}
+      JIRA_API_TOKEN: ${JIRA_API_TOKEN:-}
+      JIRA_PROJECT: ${JIRA_PROJECT:-WSM}
+      JIRA_ISSUE_TYPE: ${JIRA_ISSUE_TYPE:-Incident}
+      DRY_RUN: ${DRY_RUN:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - monitor-state:/state
+
+volumes:
+  monitor-state:

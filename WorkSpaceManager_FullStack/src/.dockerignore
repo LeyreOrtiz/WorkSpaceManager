@@ -1,0 +1,13 @@
+# Contexto de build de las imágenes: WorkSpaceManager_FullStack/src
+**/bin/
+**/obj/
+**/node_modules/
+**/build/
+**/.vs/
+**/.vscode/
+**/*.user
+**/Dockerfile*
+**/.dockerignore
+**/appsettings.Development.json
+**/ocelot.Development.json
+MobileApp/

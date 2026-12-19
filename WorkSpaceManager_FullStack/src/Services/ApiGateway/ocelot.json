@@ -7,7 +7,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "booking-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/bookings",
@@ -30,7 +30,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "booking-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/bookings/{id}",
@@ -45,7 +45,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "booking-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/bookings/my-bookings",
@@ -60,7 +60,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "booking-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/bookings/upcoming",
@@ -75,7 +75,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "booking-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/bookings/search",
@@ -90,7 +90,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "booking-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/bookings/{id}/cancel",
@@ -105,7 +105,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "booking-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/bookings/{id}/checkin",
@@ -120,7 +120,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "booking-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/bookings/{id}/checkout",
@@ -135,7 +135,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "booking-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/bookings/check-availability",
@@ -152,7 +152,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "space-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/buildings",
@@ -167,7 +167,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "space-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/buildings/{id}",
@@ -184,7 +184,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "space-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/floors",
@@ -199,7 +199,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "space-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/floors/{id}",
@@ -216,7 +216,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "space-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/desks",
@@ -231,7 +231,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "space-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/desks/{id}",
@@ -246,7 +246,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "space-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/desks/search",
@@ -263,7 +263,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "space-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/meetingrooms",
@@ -278,7 +278,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "space-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/meetingrooms/{id}",
@@ -293,7 +293,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "space-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/meetingrooms/search",
@@ -310,7 +310,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "booking-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/health/booking",
@@ -322,7 +322,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "space-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/health/space",
@@ -336,7 +336,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "identity-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/auth/{everything}",
@@ -348,7 +348,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "identity-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/users",
@@ -363,7 +363,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "identity-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/users/{everything}",
@@ -378,7 +378,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "identity-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/roles",
@@ -393,7 +393,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "identity-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/roles/{everything}",
@@ -408,7 +408,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "identity-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/groups",
@@ -423,7 +423,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "identity-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/groups/{everything}",
@@ -440,7 +440,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "audit-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/audit",
@@ -455,7 +455,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "audit-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/api/audit/{everything}",
@@ -472,7 +472,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "identity-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/health/identity",
@@ -484,7 +484,7 @@
       "DownstreamHostAndPorts": [
         {
           "Host": "audit-service",
-          "Port": 80
+          "Port": 8080
         }
       ],
       "UpstreamPathTemplate": "/health/audit",

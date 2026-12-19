@@ -1,0 +1,88 @@
+# Métricas DORA de la POC: Apache DevLake + Grafana + MySQL (self-hosted, gratis).
+#
+#   GitHub (PR, commits, deployments del entorno production) ─┐
+#   Jira Cloud (issues WSM, incidentes de tipo Incident) ─────┴► DevLake ► MySQL ► Grafana (panel DORA)
+#
+# Uso:
+#   cp infra/devlake/.env.example infra/devlake/.env
+#   sed -i "s|^ENCRYPTION_SECRET=.*|ENCRYPTION_SECRET=$(openssl rand -base64 2000 | tr -dc 'A-Z' | head -c 128)|" infra/devlake/.env
+#   docker compose -f infra/devlake/docker-compose.yml --env-file infra/devlake/.env up -d
+#   Config UI: http://localhost:4000   ·   Grafana: http://localhost:4000/grafana (o :3002)
+#
+# Versión fijada (v1.0.3) para que el entorno sea reproducible. Solo se
+# publican en el portátil (127.0.0.1): no hace falta abrir puertos.
+
+name: wsm-devlake
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Falta MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: lake
+      MYSQL_USER: merico
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Falta MYSQL_PASSWORD}
+      TZ: UTC
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_bin
+      - --skip-log-bin
+    volumes:
+      - mysql-storage:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  devlake:
+    image: apache/devlake:${DEVLAKE_VERSION:-v1.0.3}
+    restart: unless-stopped
+    environment:
+      DB_URL: mysql://merico:${MYSQL_PASSWORD}@mysql:3306/lake?charset=utf8mb4&parseTime=True&loc=UTC
+      ENCRYPTION_SECRET: ${ENCRYPTION_SECRET:?Falta ENCRYPTION_SECRET (ver .env.example)}
+      LOGGING_DIR: /app/logs
+      TZ: UTC
+    volumes:
+      - devlake-log:/app/logs
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  grafana:
+    image: apache/devlake-dashboard:${DEVLAKE_VERSION:-v1.0.3}
+    restart: unless-stopped
+    environment:
+      GF_SERVER_ROOT_URL: http://localhost:4000/grafana
+      GF_USERS_DEFAULT_THEME: light
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      MYSQL_URL: mysql:3306
+      MYSQL_DATABASE: lake
+      MYSQL_USER: merico
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      TZ: UTC
+    volumes:
+      - grafana-storage:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3002:3000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  config-ui:
+    image: apache/devlake-config-ui:${DEVLAKE_VERSION:-v1.0.3}
+    restart: unless-stopped
+    environment:
+      DEVLAKE_ENDPOINT: devlake:8080
+      GRAFANA_ENDPOINT: grafana:3000
+      TZ: UTC
+    ports:
+      - "127.0.0.1:4000:4000"
+    depends_on: [devlake, grafana]
+
+volumes:
+  mysql-storage:
+  grafana-storage:
+  devlake-log:
