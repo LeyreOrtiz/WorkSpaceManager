@@ -1,7 +1,7 @@
 # Pipeline de integración continua de WorkSpaceManager (monorepo modular).
 #
 # Grafo de jobs:
-#   changes ──► dotnet (matriz por componente, reusable workflow: build ► test + sca-sbom)
+#   changes ──► dotnet (matriz por componente, reusable workflow: build ► test + integration-test + sca-sbom)
 #           └─► webapp
 #   codeql (SAST) · clean-code · secrets · dependency-review (SCA) · sonarcloud (opcional) · code-churn
 #   ci-ok  ◄── todos (único check que hay que marcar como obligatorio en el ruleset)
@@ -92,7 +92,8 @@ jobs:
           [
             {"component":"booking","path":"WorkSpaceManager_FullStack/src/Services/BookingService",
              "projects":"WorkSpaceManager_FullStack/src/Services/BookingService/BookingService.csproj",
-             "tests":"WorkSpaceManager_FullStack/tests/BookingService.UnitTests/BookingService.UnitTests.csproj"},
+             "tests":"WorkSpaceManager_FullStack/tests/BookingService.UnitTests/BookingService.UnitTests.csproj",
+             "integration":"WorkSpaceManager_FullStack/tests/BookingService.IntegrationTests/BookingService.IntegrationTests.csproj"},
             {"component":"space","path":"WorkSpaceManager_FullStack/src/Services/SpaceManagementService",
              "projects":"WorkSpaceManager_FullStack/src/Services/SpaceManagementService/SpaceManagementService.csproj",
              "tests":""},
@@ -133,6 +134,7 @@ jobs:
       path: ${{ matrix.path }}
       projects: ${{ matrix.projects }}
       tests: ${{ matrix.tests }}
+      integration-tests: ${{ matrix.integration || '' }}
 
   # ---------------------------------------------------------------------------
   # Frontend web (React)
