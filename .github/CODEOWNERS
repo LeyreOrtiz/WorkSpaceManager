@@ -1,0 +1,12 @@
+# Responsables por componente (en un equipo real, un equipo por línea)
+*                                                    @LeyreOrtiz
+/WorkSpaceManager_FullStack/src/Services/Identity/       @LeyreOrtiz
+/WorkSpaceManager_FullStack/src/Services/BookingService/ @LeyreOrtiz
+/WorkSpaceManager_FullStack/src/Services/SpaceManagementService/ @LeyreOrtiz
+/WorkSpaceManager_FullStack/src/Services/Audit/          @LeyreOrtiz
+/WorkSpaceManager_FullStack/src/Services/ApiGateway/     @LeyreOrtiz
+/WorkSpaceManager_FullStack/src/Shared/                  @LeyreOrtiz
+/WorkSpaceManager_FullStack/src/WebApp/                  @LeyreOrtiz
+/WorkSpaceManager_FullStack/src/MobileApp/               @LeyreOrtiz
+/infra/                                                  @LeyreOrtiz
+/.github/                                                @LeyreOrtiz
