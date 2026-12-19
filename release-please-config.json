@@ -1,0 +1,114 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "a40b77d7e26d6cdcf616911f4e83ab33ab57ffb6",
+  "include-component-in-tag": true,
+  "include-v-in-tag": true,
+  "tag-separator": "-",
+  "separate-pull-requests": true,
+  "changelog-sections": [
+    {
+      "type": "feat",
+      "section": "Nuevas funcionalidades"
+    },
+    {
+      "type": "fix",
+      "section": "Correcciones"
+    },
+    {
+      "type": "perf",
+      "section": "Rendimiento"
+    },
+    {
+      "type": "revert",
+      "section": "Reversiones"
+    },
+    {
+      "type": "deps",
+      "section": "Dependencias"
+    },
+    {
+      "type": "refactor",
+      "section": "Refactorización",
+      "hidden": true
+    },
+    {
+      "type": "docs",
+      "section": "Documentación",
+      "hidden": true
+    },
+    {
+      "type": "test",
+      "section": "Pruebas",
+      "hidden": true
+    },
+    {
+      "type": "build",
+      "section": "Build",
+      "hidden": true
+    },
+    {
+      "type": "ci",
+      "section": "CI",
+      "hidden": true
+    },
+    {
+      "type": "chore",
+      "section": "Tareas",
+      "hidden": true
+    }
+  ],
+  "packages": {
+    "WorkSpaceManager_FullStack/src/Services/BookingService": {
+      "component": "booking",
+      "release-type": "simple",
+      "extra-files": [
+        "BookingService.csproj"
+      ]
+    },
+    "WorkSpaceManager_FullStack/src/Services/SpaceManagementService": {
+      "component": "space",
+      "release-type": "simple",
+      "extra-files": [
+        "SpaceManagementService.csproj"
+      ]
+    },
+    "WorkSpaceManager_FullStack/src/Services/Identity": {
+      "component": "identity",
+      "release-type": "simple",
+      "extra-files": [
+        "IdentityService.csproj"
+      ]
+    },
+    "WorkSpaceManager_FullStack/src/Services/Audit": {
+      "component": "audit",
+      "release-type": "simple",
+      "extra-files": [
+        "AuditService.csproj"
+      ]
+    },
+    "WorkSpaceManager_FullStack/src/Services/ApiGateway": {
+      "component": "gateway",
+      "release-type": "simple",
+      "extra-files": [
+        "ApiGateway.csproj"
+      ]
+    },
+    "WorkSpaceManager_FullStack/src/Shared": {
+      "component": "shared",
+      "release-type": "simple",
+      "extra-files": [
+        "Common/Common.csproj",
+        "DTOs/DTOs.csproj",
+        "Models/Models.csproj"
+      ]
+    },
+    "WorkSpaceManager_FullStack/src/WebApp": {
+      "component": "webapp",
+      "release-type": "node"
+    },
+    "WorkSpaceManager_FullStack/src/MobileApp": {
+      "component": "mobile",
+      "release-type": "node"
+    }
+  }
+}

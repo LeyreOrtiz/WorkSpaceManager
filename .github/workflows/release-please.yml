@@ -1,0 +1,46 @@
+# Release automático por componente con release-please.
+# En cada push a master lee los Conventional Commits desde el último tag de cada
+# componente y mantiene abierto un PR de release por componente con la nueva
+# versión SemVer y el CHANGELOG. Al fusionar ese PR crea el tag
+# (p. ej. booking-v1.1.0) y la GitHub Release.
+
+name: Release
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: release-please
+    runs-on: ubuntu-latest
+    outputs:
+      releases_created: ${{ steps.release.outputs.releases_created }}
+      paths_released: ${{ steps.release.outputs.paths_released }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+        with:
+          # Opcional: con un PAT en RELEASE_PLEASE_TOKEN los PR de release
+          # disparan el CI (los creados con GITHUB_TOKEN no lo hacen).
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+      - name: Resumen
+        env:
+          OUTPUTS: ${{ toJSON(steps.release.outputs) }}
+        run: |
+          echo "### Releases" >> "$GITHUB_STEP_SUMMARY"
+          echo "$OUTPUTS" | jq -r 'to_entries[] | select(.key | test("tag_name$")) | "- " + .value' >> "$GITHUB_STEP_SUMMARY"
+          echo "$OUTPUTS" | jq -r '.prs // empty' >> "$GITHUB_STEP_SUMMARY" || true
