@@ -1,0 +1,135 @@
+# Entorno «production» de la POC de WorkSpaceManager.
+#
+#   Navegador ─► webapp (:3000)
+#                   └─► gateway Ocelot (:5000) ─► booking · space · identity · audit
+#                                                        └─► SQL Server (una BD compartida)
+#
+# Uso en local (construye las imágenes desde el código):
+#   cp infra/app/.env.example infra/app/.env        # y cambia las contraseñas
+#   docker compose -f infra/app/docker-compose.yml --env-file infra/app/.env up -d --build
+#
+# El workflow deploy.yml usa el mismo fichero, pero con imágenes ya publicadas
+# en GHCR (IMAGE_PREFIX + IMAGE_TAG) y sin --build.
+# Keycloak es opcional (perfil «auth»): /health no lo necesita.
+
+name: ${COMPOSE_PROJECT_NAME:-wsm-prod}
+
+x-dotnet: &dotnet
+  restart: unless-stopped
+  depends_on:
+    db-init:
+      condition: service_completed_successfully
+  environment: &dotnet-env
+    ASPNETCORE_ENVIRONMENT: Production
+    ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=WorkSpaceManager;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Falta MSSQL_SA_PASSWORD};TrustServerCertificate=True;"
+    Keycloak__Authority: http://keycloak:8080
+    Keycloak__Realm: alpha-bank-realm
+    Keycloak__Audience: workspace-manager-api
+    JWT__Secret: ${JWT_SECRET:?Falta JWT_SECRET}
+  networks: [backend]
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Falta MSSQL_SA_PASSWORD}
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    networks: [backend]
+
+  # Crea la BD y las tablas con los scripts de infra/db (idempotentes).
+  # Los datos de ejemplo solo se cargan la primera vez.
+  db-init:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Falta MSSQL_SA_PASSWORD}
+    volumes:
+      - ../db:/scripts:ro
+      - ./db-init.sh:/db-init.sh:ro
+    entrypoint: ["/bin/bash", "/db-init.sh"]
+    restart: "no"
+    networks: [backend]
+
+  booking-service:
+    <<: *dotnet
+    image: ${IMAGE_PREFIX:-wsm}-booking:${IMAGE_TAG:-local}
+    build:
+      context: ../../WorkSpaceManager_FullStack/src
+      dockerfile: Services/BookingService/Dockerfile
+
+  space-service:
+    <<: *dotnet
+    image: ${IMAGE_PREFIX:-wsm}-space:${IMAGE_TAG:-local}
+    build:
+      context: ../../WorkSpaceManager_FullStack/src
+      dockerfile: Services/SpaceManagementService/Dockerfile
+
+  identity-service:
+    <<: *dotnet
+    image: ${IMAGE_PREFIX:-wsm}-identity:${IMAGE_TAG:-local}
+    build:
+      context: ../../WorkSpaceManager_FullStack/src
+      dockerfile: Services/Identity/Dockerfile
+
+  audit-service:
+    <<: *dotnet
+    image: ${IMAGE_PREFIX:-wsm}-audit:${IMAGE_TAG:-local}
+    build:
+      context: ../../WorkSpaceManager_FullStack/src
+      dockerfile: Services/Audit/Dockerfile
+
+  gateway:
+    image: ${IMAGE_PREFIX:-wsm}-gateway:${IMAGE_TAG:-local}
+    build:
+      context: ../../WorkSpaceManager_FullStack/src
+      dockerfile: Services/ApiGateway/Dockerfile
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Keycloak__Authority: http://keycloak:8080
+    depends_on: [booking-service, space-service, identity-service, audit-service]
+    ports:
+      - "${GATEWAY_PORT:-5000}:8080"
+    networks: [backend, frontend]
+
+  webapp:
+    image: ${IMAGE_PREFIX:-wsm}-webapp:${IMAGE_TAG:-local}
+    build:
+      context: ../../WorkSpaceManager_FullStack/src
+      dockerfile: WebApp/Dockerfile
+    restart: unless-stopped
+    depends_on: [gateway]
+    ports:
+      - "${WEBAPP_PORT:-3000}:8080"
+    networks: [frontend]
+
+  # Opcional: docker compose --profile auth up -d
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    profiles: [auth]
+    command: start-dev
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-changeme}
+    ports:
+      - "8180:8080"
+    networks: [backend]
+
+volumes:
+  sqlserver-data:
+
+networks:
+  backend:
+  frontend:
