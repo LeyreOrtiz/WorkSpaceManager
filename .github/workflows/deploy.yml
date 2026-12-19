@@ -4,9 +4,10 @@
 #                 └► deploy  (environment: production ► GitHub registra un Deployment)
 #                     └► verify (smoke test de todos los /health)
 #
-# «Producción» es un self-hosted runner en el portátil de la autora con Docker
-# (etiqueta wsm-prod): docker compose levanta infra/app/docker-compose.yml con
-# las imágenes de este commit. Para probar sin portátil, la variable de
+# «Producción» es la máquina del laboratorio virtual de la universidad
+# (Ubuntu 24.04 con Docker) con un self-hosted runner de etiqueta wsm-prod:
+# docker compose levanta infra/app/docker-compose.yml con las imágenes de este
+# commit, ya construidas en GitHub (la máquina solo descarga, no compila). Para probar sin portátil, la variable de
 # repositorio DEPLOY_RUNS_ON='["ubuntu-latest"]' despliega en un runner
 # efímero de GitHub (el entorno desaparece al acabar el job).
 #
@@ -204,6 +205,17 @@ jobs:
         run: |
           echo "::warning::Smoke test fallido: vuelvo a $PREVIOUS"
           IMAGE_TAG="$PREVIOUS" docker compose up -d --no-build --remove-orphans --wait --wait-timeout 300
+
+      - name: Limpiar imágenes antiguas
+        if: always()
+        # El disco de producción es pequeño: borra las imágenes wsm-* que ya no
+        # usa ningún contenedor y tienen más de 48 h. Las recientes se quedan
+        # para poder hacer rollback sin volver a descargarlas.
+        run: |
+          docker image prune -af \
+            --filter "label=org.opencontainers.image.source=https://github.com/LeyreOrtiz/WorkSpaceManager" \
+            --filter "until=48h" | tail -1
+          df -h / | tail -1
 
       - name: Resumen
         if: always()
