@@ -30,6 +30,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{C30ED0AA
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BookingService.UnitTests", "WorkSpaceManager_FullStack\tests\BookingService.UnitTests\BookingService.UnitTests.csproj", "{75424236-08D9-469C-B1EF-88E308D9B2D2}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BookingService.IntegrationTests", "WorkSpaceManager_FullStack\tests\BookingService.IntegrationTests\BookingService.IntegrationTests.csproj", "{BEB555F2-352E-4B6D-89C3-45013AB1C9CB}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -72,6 +74,10 @@ Global
 		{75424236-08D9-469C-B1EF-88E308D9B2D2}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{75424236-08D9-469C-B1EF-88E308D9B2D2}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{75424236-08D9-469C-B1EF-88E308D9B2D2}.Release|Any CPU.Build.0 = Release|Any CPU
+		{BEB555F2-352E-4B6D-89C3-45013AB1C9CB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{BEB555F2-352E-4B6D-89C3-45013AB1C9CB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{BEB555F2-352E-4B6D-89C3-45013AB1C9CB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{BEB555F2-352E-4B6D-89C3-45013AB1C9CB}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -89,6 +95,7 @@ Global
 		{22222222-3333-4444-5555-666666666666} = {A1B2C3D4-E5F6-7890-ABCD-EF1234567890}
 		{33333333-4444-5555-6666-777777777777} = {A1B2C3D4-E5F6-7890-ABCD-EF1234567890}
 		{75424236-08D9-469C-B1EF-88E308D9B2D2} = {C30ED0AA-62C6-4EC9-8243-8618EDC574D7}
+		{BEB555F2-352E-4B6D-89C3-45013AB1C9CB} = {C30ED0AA-62C6-4EC9-8243-8618EDC574D7}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {720B0938-E056-497C-969F-88143BCA8128}
