@@ -5,6 +5,6 @@
   "WorkSpaceManager_FullStack/src/Services/Audit": "1.0.0",
   "WorkSpaceManager_FullStack/src/Services/ApiGateway": "1.0.0",
   "WorkSpaceManager_FullStack/src/Shared": "1.0.0",
-  "WorkSpaceManager_FullStack/src/WebApp": "1.0.0",
+  "WorkSpaceManager_FullStack/src/WebApp": "1.0.1",
   "WorkSpaceManager_FullStack/src/MobileApp": "1.0.0"
 }
