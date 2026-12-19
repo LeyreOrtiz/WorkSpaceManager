@@ -155,3 +155,9 @@ coverage/
 *.swp
 *.swo
 *~
+
+# Salidas de CI y build del frontend
+WorkSpaceManager_FullStack/src/WebApp/build/
+TestResults/
+churn/
+publish/

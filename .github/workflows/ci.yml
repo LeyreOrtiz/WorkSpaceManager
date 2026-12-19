@@ -1,328 +1,413 @@
-name: CI/CD Pipeline
+# Pipeline de integración continua de WorkSpaceManager (monorepo modular).
+#
+# Grafo de jobs:
+#   changes ──► dotnet (matriz por componente, reusable workflow: build ► test + sca-sbom)
+#           └─► webapp
+#   codeql (SAST) · clean-code · secrets · dependency-review (SCA) · sonarcloud (opcional) · code-churn
+#   ci-ok  ◄── todos (único check que hay que marcar como obligatorio en el ruleset)
+#
+# Solo se construye y prueba lo que ha cambiado (filtros de rutas). Un cambio en
+# Shared/ o en la solución reconstruye todos los servicios .NET.
+
+name: CI
 
 on:
-  push:
-    branches: [ main, develop ]
   pull_request:
-    branches: [ main ]
+    branches: [master]
+  push:
+    branches: [master]
   workflow_dispatch:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 env:
-  DOTNET_VERSION: '8.0.x'
-  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
-  DOTNET_NOLOGO: true
-  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  SRC: WorkSpaceManager_FullStack/src
 
 jobs:
-  test:
-    name: Build and Test
+  # ---------------------------------------------------------------------------
+  # Detección de cambios: decide qué componentes entran en la matriz
+  # ---------------------------------------------------------------------------
+  changes:
+    name: Detectar cambios
     runs-on: ubuntu-latest
-    
-    services:
-      sqlserver:
-        image: mcr.microsoft.com/mssql/server:2022-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      dotnet: ${{ steps.matrix.outputs.dotnet }}
+      dotnet-any: ${{ steps.matrix.outputs.any }}
+      webapp: ${{ steps.filter.outputs.webapp }}
+      changed: ${{ steps.filter.outputs.changes }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            dotnet-common: &dotnet-common
+              - 'WorkSpaceManager.sln'
+              - 'WorkSpaceManager_FullStack/src/Shared/**'
+              - '**/Directory.Build.*'
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/dotnet-component.yml'
+            booking:
+              - *dotnet-common
+              - 'WorkSpaceManager_FullStack/src/Services/BookingService/**'
+              - 'WorkSpaceManager_FullStack/tests/BookingService.*/**'
+            space:
+              - *dotnet-common
+              - 'WorkSpaceManager_FullStack/src/Services/SpaceManagementService/**'
+              - 'WorkSpaceManager_FullStack/tests/SpaceManagementService.*/**'
+            identity:
+              - *dotnet-common
+              - 'WorkSpaceManager_FullStack/src/Services/Identity/**'
+              - 'WorkSpaceManager_FullStack/tests/IdentityService.*/**'
+            audit:
+              - *dotnet-common
+              - 'WorkSpaceManager_FullStack/src/Services/Audit/**'
+              - 'WorkSpaceManager_FullStack/tests/AuditService.*/**'
+            gateway:
+              - *dotnet-common
+              - 'WorkSpaceManager_FullStack/src/Services/ApiGateway/**'
+            shared:
+              - *dotnet-common
+            webapp:
+              - 'WorkSpaceManager_FullStack/src/WebApp/**'
+              - '.github/workflows/ci.yml'
+
+      - name: Construir la matriz de componentes .NET
+        id: matrix
         env:
-          SA_PASSWORD: YourStrong@Passw0rd
-          ACCEPT_EULA: Y
-          MSSQL_PID: Developer
-        ports:
-          - 1433:1433
-        options: >-
-          --health-cmd "/opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P YourStrong@Passw0rd -Q 'SELECT 1'"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      with:
-        fetch-depth: 0  # Shallow clones should be disabled for better analysis
-    
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v4
-      with:
-        dotnet-version: ${{ env.DOTNET_VERSION }}
-    
-    - name: Cache NuGet packages
-      uses: actions/cache@v3
-      with:
-        path: ~/.nuget/packages
-        key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
-        restore-keys: |
-          ${{ runner.os }}-nuget-
-    
-    - name: Restore dependencies
-      run: dotnet restore
-    
-    - name: Build solution
-      run: dotnet build --configuration Release --no-restore
-    
-    - name: Run unit tests
-      run: |
-        dotnet test src/Tests/Unit/HeadlessDMS.Tests.Unit \
-          --configuration Release \
-          --no-build \
-          --verbosity normal \
-          --collect:"XPlat Code Coverage" \
-          --results-directory ./TestResults/Unit \
-          --logger trx
-    
-    - name: Run integration tests
-      run: |
-        dotnet test src/Tests/Integration/HeadlessDMS.Tests.Integration \
-          --configuration Release \
-          --no-build \
-          --verbosity normal \
-          --collect:"XPlat Code Coverage" \
-          --results-directory ./TestResults/Integration \
-          --logger trx
-      env:
-        ConnectionStrings__DefaultConnection: "Server=localhost,1433;Database=HeadlessDMS_Test;User Id=sa;Password=YourStrong@Passw0rd;TrustServerCertificate=true;"
-        ConnectionStrings__Redis: "localhost:6379"
-    
-    - name: Merge coverage reports
-      run: |
-        dotnet tool install -g dotnet-reportgenerator-globaltool
-        reportgenerator \
-          -reports:"TestResults/**/coverage.cobertura.xml" \
-          -targetdir:"TestResults/Coverage" \
-          -reporttypes:"Cobertura;HtmlInline_AzurePipelines"
-    
-    - name: Upload coverage to Codecov
-      uses: codecov/codecov-action@v3
-      with:
-        file: ./TestResults/Coverage/Cobertura.xml
-        flags: unittests
-        name: codecov-umbrella
-        fail_ci_if_error: false
-    
-    - name: Upload test results
-      uses: actions/upload-artifact@v3
-      if: always()
-      with:
-        name: test-results
-        path: TestResults/
-    
-    - name: Publish test results
-      uses: dorny/test-reporter@v1
-      if: always()
-      with:
-        name: Test Results
-        path: 'TestResults/**/*.trx'
-        reporter: dotnet-trx
+          CHANGED: ${{ steps.filter.outputs.changes }}
+          FORCE_ALL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          # Tabla de componentes: id | carpeta | proyectos | proyectos de test
+          cat > components.json <<'JSON'
+          [
+            {"component":"booking","path":"WorkSpaceManager_FullStack/src/Services/BookingService",
+             "projects":"WorkSpaceManager_FullStack/src/Services/BookingService/BookingService.csproj",
+             "tests":"WorkSpaceManager_FullStack/tests/BookingService.UnitTests/BookingService.UnitTests.csproj"},
+            {"component":"space","path":"WorkSpaceManager_FullStack/src/Services/SpaceManagementService",
+             "projects":"WorkSpaceManager_FullStack/src/Services/SpaceManagementService/SpaceManagementService.csproj",
+             "tests":""},
+            {"component":"identity","path":"WorkSpaceManager_FullStack/src/Services/Identity",
+             "projects":"WorkSpaceManager_FullStack/src/Services/Identity/IdentityService.csproj",
+             "tests":""},
+            {"component":"audit","path":"WorkSpaceManager_FullStack/src/Services/Audit",
+             "projects":"WorkSpaceManager_FullStack/src/Services/Audit/AuditService.csproj",
+             "tests":""},
+            {"component":"gateway","path":"WorkSpaceManager_FullStack/src/Services/ApiGateway",
+             "projects":"WorkSpaceManager_FullStack/src/Services/ApiGateway/ApiGateway.csproj",
+             "tests":""},
+            {"component":"shared","path":"WorkSpaceManager_FullStack/src/Shared",
+             "projects":"WorkSpaceManager_FullStack/src/Shared/Common/Common.csproj WorkSpaceManager_FullStack/src/Shared/DTOs/DTOs.csproj WorkSpaceManager_FullStack/src/Shared/Models/Models.csproj",
+             "tests":""}
+          ]
+          JSON
+          if [ "$FORCE_ALL" = "true" ]; then CHANGED='["booking","space","identity","audit","gateway","shared"]'; fi
+          include=$(jq -c --argjson changed "$CHANGED" '[.[] | select(.component as $c | $changed | index($c))]' components.json)
+          echo "dotnet={\"include\":$include}" >> "$GITHUB_OUTPUT"
+          if [ "$include" = "[]" ]; then echo "any=false" >> "$GITHUB_OUTPUT"; else echo "any=true" >> "$GITHUB_OUTPUT"; fi
+          echo "### Componentes afectados" >> "$GITHUB_STEP_SUMMARY"
+          echo "$CHANGED" | jq -r '.[] | "- " + .' >> "$GITHUB_STEP_SUMMARY"
 
-  security:
-    name: Security Scan
-    runs-on: ubuntu-latest
-    needs: test
-    
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-    
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v4
-      with:
-        dotnet-version: ${{ env.DOTNET_VERSION }}
-    
-    - name: Restore dependencies
-      run: dotnet restore
-    
-    - name: Run security scan
-      run: |
-        dotnet list package --vulnerable --include-transitive 2>&1 | tee security-scan.log
-        if grep -q "has the following vulnerable packages" security-scan.log; then
-          echo "Vulnerable packages found!"
-          exit 1
-        fi
-    
-    - name: Upload security scan results
-      uses: actions/upload-artifact@v3
-      if: always()
-      with:
-        name: security-scan
-        path: security-scan.log
+  # ---------------------------------------------------------------------------
+  # Backend .NET: un reusable workflow por componente (build ► test + SCA/SBOM)
+  # ---------------------------------------------------------------------------
+  dotnet:
+    name: .NET
+    needs: changes
+    if: needs.changes.outputs.dotnet-any == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.dotnet) }}
+    uses: ./.github/workflows/dotnet-component.yml
+    with:
+      component: ${{ matrix.component }}
+      path: ${{ matrix.path }}
+      projects: ${{ matrix.projects }}
+      tests: ${{ matrix.tests }}
 
-  docker:
-    name: Docker Build
+  # ---------------------------------------------------------------------------
+  # Frontend web (React)
+  # ---------------------------------------------------------------------------
+  webapp:
+    name: WebApp (build, test, audit, SBOM)
+    needs: changes
+    if: needs.changes.outputs.webapp == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    needs: test
-    
+    defaults:
+      run:
+        working-directory: WorkSpaceManager_FullStack/src/WebApp
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-    
-    - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v3
-    
-    - name: Build Docker image
-      uses: docker/build-push-action@v5
-      with:
-        context: .
-        file: ./Dockerfile
-        push: false
-        tags: headlessdms:latest
-        cache-from: type=gha
-        cache-to: type=gha,mode=max
-    
-    - name: Test Docker image
-      run: |
-        docker run --rm --entrypoint="" headlessdms:latest dotnet --version
-    
-    - name: Scan Docker image for vulnerabilities
-      uses: aquasecurity/trivy-action@master
-      with:
-        image-ref: 'headlessdms:latest'
-        format: 'sarif'
-        output: 'trivy-results.sarif'
-    
-    - name: Upload Trivy scan results
-      uses: github/codeql-action/upload-sarif@v2
-      if: always()
-      with:
-        sarif_file: 'trivy-results.sarif'
+      - uses: actions/checkout@v7
 
-  quality:
-    name: Code Quality
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 18
+          cache: npm
+          cache-dependency-path: WorkSpaceManager_FullStack/src/WebApp/package-lock.json
+
+      # --legacy-peer-deps: react-scripts 5 declara typescript ^4 como peer y el proyecto usa TS 5
+      - name: Instalar dependencias
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+
+      - name: ESLint (clean code)
+        run: |
+          npx eslint --ext .ts,.tsx src -f stylish | tee eslint.txt
+          warnings=$(grep -cE '^\s+[0-9]+:[0-9]+\s+warning' eslint.txt || true)
+          echo "### ESLint WebApp: ${warnings} avisos" >> "$GITHUB_STEP_SUMMARY"
+
+      # CI=false: react-scripts convierte los avisos de ESLint en errores cuando CI=true.
+      # Los avisos ya se informan en el paso anterior; aquí solo falla si no compila.
+      - name: Build
+        run: CI=false npm run build
+
+      - name: Tests
+        run: CI=true npm test -- --watchAll=false --passWithNoTests
+
+      - name: SCA (npm audit)
+        run: |
+          npm audit --omit=dev --json > npm-audit.json || true
+          jq -r '"### npm audit WebApp\n\n| Severidad | Nº |\n|---|---|\n" + (.metadata.vulnerabilities | to_entries | map("| \(.key) | \(.value) |") | join("\n"))' npm-audit.json >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: SBOM (Syft, CycloneDX)
+        uses: anchore/sbom-action@v0
+        with:
+          path: WorkSpaceManager_FullStack/src/WebApp
+          format: cyclonedx-json
+          output-file: sbom-webapp.cdx.json
+          artifact-name: sbom-webapp.cdx.json
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: webapp-reports
+          path: |
+            WorkSpaceManager_FullStack/src/WebApp/eslint.txt
+            WorkSpaceManager_FullStack/src/WebApp/npm-audit.json
+
+  # ---------------------------------------------------------------------------
+  # SAST: CodeQL (gratuito en repositorios públicos, sin token)
+  # ---------------------------------------------------------------------------
+  codeql:
+    name: SAST CodeQL (${{ matrix.language }})
     runs-on: ubuntu-latest
-    needs: test
-    
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [csharp, javascript-typescript]
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      with:
-        fetch-depth: 0
-    
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v4
-      with:
-        dotnet-version: ${{ env.DOTNET_VERSION }}
-    
-    - name: Cache SonarCloud packages
-      uses: actions/cache@v3
-      with:
-        path: ~/.sonar/cache
-        key: ${{ runner.os }}-sonar
-        restore-keys: ${{ runner.os }}-sonar
-    
-    - name: Install SonarCloud scanner
-      run: |
-        dotnet tool install --global dotnet-sonarscanner
-    
-    - name: Build and analyze
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-      run: |
-        if [ -n "${{ secrets.SONAR_TOKEN }}" ]; then
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-and-quality
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
+
+  # ---------------------------------------------------------------------------
+  # Clean code .NET: dotnet format
+  #   - Bloquea el PR si los ficheros .cs que toca el PR no cumplen el formato.
+  #   - Informa (sin bloquear) de la deuda de formato de todo el repositorio.
+  # ---------------------------------------------------------------------------
+  clean-code:
+    name: Clean code (.NET format)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Deuda de formato en todo el repo (informativo)
+        run: |
+          dotnet format WorkSpaceManager.sln --verify-no-changes --report format-report.json > /dev/null 2>&1 || true
+          files=$(jq 'length' format-report.json 2>/dev/null || echo 0)
+          issues=$(jq '[.[].FileChanges | length] | add // 0' format-report.json 2>/dev/null || echo 0)
+          echo "### dotnet format: ${issues} incidencias en ${files} ficheros (deuda existente)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Formato de los ficheros cambiados (bloqueante)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          mapfile -t files < <(git diff --name-only --diff-filter=AM "$BASE" "$HEAD" -- '*.cs')
+          if [ ${#files[@]} -eq 0 ]; then echo "El PR no cambia ficheros .cs"; exit 0; fi
+          printf '%s\n' "${files[@]}"
+          dotnet format WorkSpaceManager.sln --verify-no-changes --include "${files[@]}"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: dotnet-format-report
+          path: format-report.json
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
+  # Escaneo de secretos: Gitleaks (binario open source, sin licencia ni token)
+  # ---------------------------------------------------------------------------
+  secrets:
+    name: Secretos (Gitleaks)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      GITLEAKS_VERSION: 8.30.1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Instalar Gitleaks
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar xz gitleaks
+          ./gitleaks version
+
+      # Informe de TODO el historial (evidencia). No bloquea: los secretos antiguos
+      # ya están publicados y hay que rotarlos, no basta con borrarlos.
+      - name: Escaneo del historial completo (informe)
+        run: |
+          ./gitleaks git . --config .gitleaks.toml --redact --no-banner --exit-code 0 \
+            --report-format sarif --report-path gitleaks-history.sarif
+          ./gitleaks git . --config .gitleaks.toml --redact --no-banner --exit-code 0 \
+            --report-format csv --report-path gitleaks-history.csv
+          total=$(($(wc -l < gitleaks-history.csv) - 1))
+          {
+            echo "### Gitleaks: ${total} secretos en el historial"
+            echo
+            echo "| Regla | Fichero | Línea | Commit |"
+            echo "|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import csv
+          with open("gitleaks-history.csv", newline="") as f:
+              for r in csv.DictReader(f):
+                  print(f"| {r['RuleID']} | {r['File']} | {r['StartLine']} | {r['Commit'][:7]} |")
+          PY
+
+      - name: Publicar hallazgos en Security > Code scanning
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: gitleaks-history.sarif
+          category: gitleaks
+
+      # Bloqueante: el PR (o el push) no puede introducir secretos NUEVOS.
+      - name: Escaneo de los commits nuevos (bloqueante)
+        env:
+          RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || format('{0}..{1}', github.event.before, github.sha) }}
+        run: |
+          if [[ "$RANGE" == 0000000* ]] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "Sin rango de commits que comparar"; exit 0
+          fi
+          ./gitleaks git . --config .gitleaks.toml --redact --no-banner --log-opts="$RANGE"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: gitleaks-report
+          path: gitleaks-history.*
+
+  # ---------------------------------------------------------------------------
+  # SCA en el PR: dependencias nuevas, vulnerabilidades y licencias
+  # ---------------------------------------------------------------------------
+  dependency-review:
+    name: SCA (Dependency Review)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/dependency-review-action@v5.0.1
+        with:
+          fail-on-severity: high
+          deny-licenses: AGPL-3.0-only, AGPL-3.0-or-later, GPL-3.0-only, GPL-3.0-or-later
+          comment-summary-in-pr: always
+
+  # ---------------------------------------------------------------------------
+  # Calidad con SonarCloud (OPCIONAL: necesita el secret SONAR_TOKEN y las
+  # variables SONAR_ORGANIZATION y SONAR_PROJECT_KEY). Sin ellas se omite.
+  # ---------------------------------------------------------------------------
+  sonarcloud:
+    name: Calidad (SonarCloud)
+    if: vars.SONAR_PROJECT_KEY != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: Análisis SonarCloud con Quality Gate
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          dotnet tool install --global dotnet-sonarscanner
           dotnet-sonarscanner begin \
-            /k:"manudocman" \
-            /o:"your-org" \
-            /d:sonar.login="${{ secrets.SONAR_TOKEN }}" \
-            /d:sonar.host.url="https://sonarcloud.io" \
-            /d:sonar.cs.opencover.reportsPaths="TestResults/**/coverage.opencover.xml"
-          
-          dotnet build --configuration Release
-          
-          dotnet test --configuration Release \
-            --collect:"XPlat Code Coverage" \
-            --results-directory ./TestResults \
+            /k:"${{ vars.SONAR_PROJECT_KEY }}" /o:"${{ vars.SONAR_ORGANIZATION }}" \
+            /d:sonar.token="$SONAR_TOKEN" /d:sonar.host.url="https://sonarcloud.io" \
+            /d:sonar.cs.opencover.reportsPaths="TestResults/**/coverage.opencover.xml" \
+            /d:sonar.exclusions="**/node_modules/**,**/build/**,docs/**" \
+            /d:sonar.qualitygate.wait=true
+          dotnet build WorkSpaceManager.sln -c Release
+          dotnet test WorkSpaceManager.sln -c Release --no-build \
+            --collect:"XPlat Code Coverage" --results-directory TestResults \
             -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
-          
-          dotnet-sonarscanner end /d:sonar.login="${{ secrets.SONAR_TOKEN }}"
-        else
-          echo "SonarCloud token not configured, skipping analysis"
-        fi
+          dotnet-sonarscanner end /d:sonar.token="$SONAR_TOKEN"
 
-  deploy-staging:
-    name: Deploy to Staging
+  # ---------------------------------------------------------------------------
+  # Code churn de los últimos 30 días (artefacto CSV para la memoria y S12)
+  # ---------------------------------------------------------------------------
+  code-churn:
+    name: Code churn
     runs-on: ubuntu-latest
-    needs: [test, security, docker, quality]
-    if: github.ref == 'refs/heads/develop'
-    environment: staging
-    
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-    
-    - name: Deploy to staging
-      run: |
-        echo "Deploying to staging environment..."
-        # Add your staging deployment commands here
-        # Example: kubectl apply -f k8s/ --namespace=headlessdms-staging
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Calcular churn
+        run: bash .github/scripts/code-churn.sh 30
+      - uses: actions/upload-artifact@v7
+        with:
+          name: code-churn
+          path: churn/
 
-  deploy-production:
-    name: Deploy to Production
+  # ---------------------------------------------------------------------------
+  # Check agregado: es el que se marca como obligatorio en el ruleset de master.
+  # Los jobs omitidos por los filtros de rutas cuentan como correctos.
+  # ---------------------------------------------------------------------------
+  ci-ok:
+    name: CI OK
+    if: always()
+    needs: [changes, dotnet, webapp, codeql, clean-code, secrets, dependency-review, sonarcloud, code-churn]
     runs-on: ubuntu-latest
-    needs: [test, security, docker, quality]
-    if: github.ref == 'refs/heads/main'
-    environment: production
-    
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-    
-    - name: Deploy to production
-      run: |
-        echo "Deploying to production environment..."
-        # Add your production deployment commands here
-        # Example: kubectl apply -f k8s/ --namespace=headlessdms-production
-
-  release:
-    name: Create Release
-    runs-on: ubuntu-latest
-    needs: [test, security, docker, quality]
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]')
-    
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      with:
-        fetch-depth: 0
-    
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v4
-      with:
-        dotnet-version: ${{ env.DOTNET_VERSION }}
-    
-    - name: Build release artifacts
-      run: |
-        dotnet publish src/Services/RepositoryService \
-          --configuration Release \
-          --output ./artifacts/RepositoryService \
-          --self-contained false
-    
-    - name: Create release
-      uses: actions/create-release@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        tag_name: v${{ github.run_number }}
-        release_name: Release v${{ github.run_number }}
-        body: |
-          ## Changes in this Release
-          
-          ${{ github.event.head_commit.message }}
-          
-          ## Artifacts
-          
-          - Docker image: `headlessdms:v${{ github.run_number }}`
-          - Kubernetes manifests: Available in `k8s/` directory
-          
-          ## Installation
-          
-          See [README.md](README.md) for installation instructions.
-        draft: false
-        prerelease: false
-
+      - name: Comprobar resultado de todos los jobs
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          failed=$(echo "$RESULTS" | jq '[.[] | select(.result == "failure" or .result == "cancelled")] | length')
+          if [ "$failed" -gt 0 ]; then echo "::error::Hay $failed job(s) con fallo"; exit 1; fi

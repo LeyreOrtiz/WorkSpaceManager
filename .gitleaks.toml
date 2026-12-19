@@ -1,0 +1,28 @@
+# Configuración de Gitleaks para WorkSpaceManager.
+# Parte de las reglas por defecto y añade dos reglas propias para los
+# secretos típicos de .NET que las reglas genéricas no detectan.
+title = "WorkSpaceManager gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "dotnet-connection-string-password"
+description = "Contraseña en una cadena de conexión (SQL Server, appsettings)"
+regex = '''(?i)(?:password|pwd)\s*=\s*([^;"'\s]{6,})'''
+secretGroup = 1
+keywords = ["password", "pwd"]
+  [[rules.allowlists]]
+  description = "Marcadores de posición que no son secretos reales"
+  regexTarget = "secret"
+  regexes = ['''(?i)^(your|changeme|example|\*+|\$\{|\{\{|<)''']
+
+[[rules]]
+id = "jwt-signing-secret"
+description = "Clave de firma JWT en claro en configuración"
+regex = '''(?i)"(?:secret|secretkey|signingkey|issuersigningkey)"\s*:\s*"([^"]{16,})"'''
+secretGroup = 1
+keywords = ["secret", "signingkey"]
+  [[rules.allowlists]]
+  regexTarget = "secret"
+  regexes = ['''(?i)^(your|changeme|example)''']
