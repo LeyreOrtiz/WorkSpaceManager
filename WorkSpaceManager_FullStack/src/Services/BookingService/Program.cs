@@ -2,6 +2,9 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using Serilog;
+using Serilog.Events;
+using Serilog.Formatting.Compact;
 using WorkSpaceManager.BookingService.Data;
 using WorkSpaceManager.BookingService.Services;
 
@@ -112,10 +115,18 @@ builder.Services.AddScoped<IBookingService, BookingService>();
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<BookingDbContext>();
 
-// Logging
-builder.Logging.ClearProviders();
-builder.Logging.AddConsole();
-builder.Logging.AddDebug();
+// Logging estructurado con Serilog: una línea JSON por evento en la consola
+// (docker logs), con propiedades consultables en lugar de texto libre.
+// Los niveles se pueden ajustar desde la sección "Serilog" de appsettings.
+builder.Host.UseSerilog((context, services, logger) => logger
+    .MinimumLevel.Information()
+    .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
+    .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
+    .ReadFrom.Configuration(context.Configuration)
+    .ReadFrom.Services(services)
+    .Enrich.FromLogContext()
+    .Enrich.WithProperty("Service", "booking")
+    .WriteTo.Console(new CompactJsonFormatter()));
 
 var app = builder.Build();
 
@@ -129,6 +140,13 @@ if (app.Environment.IsDevelopment())
         c.RoutePrefix = "swagger";
     });
 }
+
+// Una línea por petición HTTP: método, ruta, código y duración.
+// Las comprobaciones de /health (monitor cada 30 s) solo se registran si fallan.
+app.UseSerilogRequestLogging(options => options.GetLevel = (http, _, ex) =>
+    ex is not null || http.Response.StatusCode >= 500 ? LogEventLevel.Error
+    : http.Request.Path.StartsWithSegments("/health") ? LogEventLevel.Verbose
+    : LogEventLevel.Information);
 
 app.UseCors("AllowAll");
 
